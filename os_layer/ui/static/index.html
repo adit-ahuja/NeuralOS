@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>NeuralOS Overlay</title>
+<style>
+  :root {
+    --bg: #0e0e12; --surface: #16161e; --surface2: #1e1e2a;
+    --accent: #7c6af7; --accent2: #5ef6c8; --accent3: #f6a35e;
+    --text: #e2e2f0; --muted: #7070a0; --danger: #f66e6e;
+    --focused: #5ef6c8; --fatigued: #f6a35e; --distracted: #f66e6e;
+    --flow: #7c6af7; --idle: #7070a0;
+    --r: 12px; --gap: 16px;
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--text); font-family:'Inter',system-ui,sans-serif;
+         font-size:14px; min-height:100vh; }
+
+  /* -- Layout -- */
+  .shell { display:grid; grid-template-columns:240px 1fr; grid-template-rows:56px 1fr;
+           min-height:100vh; }
+  .topbar { grid-column:1/-1; background:var(--surface); border-bottom:1px solid #ffffff10;
+            display:flex; align-items:center; padding:0 24px; gap:16px; }
+  .topbar .logo { font-weight:700; font-size:16px; letter-spacing:.5px;
+                  background:linear-gradient(135deg,var(--accent),var(--accent2));
+                  -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
+  .topbar .tagline { color:var(--muted); font-size:12px; }
+  .topbar .conn-dot { width:8px; height:8px; border-radius:50%; background:var(--accent2);
+                      box-shadow:0 0 6px var(--accent2); margin-left:auto; }
+  .topbar .conn-dot.off { background:var(--danger); box-shadow:none; }
+
+  .sidebar { background:var(--surface); border-right:1px solid #ffffff08;
+             padding:16px 12px; display:flex; flex-direction:column; gap:4px; }
+  .nav-item { display:flex; align-items:center; gap:10px; padding:10px 12px;
+              border-radius:8px; cursor:pointer; color:var(--muted); transition:.15s; }
+  .nav-item:hover { background:var(--surface2); color:var(--text); }
+  .nav-item.active { background:var(--accent)22; color:var(--accent); }
+  .nav-item svg { width:16px; height:16px; flex-shrink:0; }
+
+  .content { padding:24px; overflow-y:auto; display:flex; flex-direction:column; gap:20px; }
+
+  /* -- Cards -- */
+  .card { background:var(--surface); border:1px solid #ffffff08; border-radius:var(--r);
+          padding:20px; }
+  .card-title { font-size:11px; text-transform:uppercase; letter-spacing:1px;
+                color:var(--muted); margin-bottom:14px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:var(--gap); }
+  .grid3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:var(--gap); }
+
+  /* -- State pill -- */
+  .state-pill { display:inline-flex; align-items:center; gap:8px; padding:8px 14px;
+                border-radius:100px; font-weight:600; font-size:13px; }
+  .state-pill .dot { width:8px; height:8px; border-radius:50%; }
+  .state-focused   { background:var(--focused)22;   color:var(--focused);   }
+  .state-fatigued  { background:var(--fatigued)22;  color:var(--fatigued);  }
+  .state-distracted{ background:var(--distracted)22;color:var(--distracted);}
+  .state-flow      { background:var(--flow)22;      color:var(--flow);      }
+  .state-idle      { background:var(--idle)22;      color:var(--idle);      }
+
+  /* -- Meter -- */
+  .meter-wrap { margin-top:10px; }
+  .meter-label { display:flex; justify-content:space-between; margin-bottom:6px;
+                 font-size:12px; color:var(--muted); }
+  .meter-track { height:6px; background:#ffffff0f; border-radius:3px; overflow:hidden; }
+  .meter-fill  { height:100%; border-radius:3px; transition:width .6s ease; }
+
+  /* -- Big stat -- */
+  .stat-big { font-size:32px; font-weight:700; line-height:1; }
+  .stat-sub { font-size:12px; color:var(--muted); margin-top:4px; }
+
+  /* -- Tag list -- */
+  .tags { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+  .tag  { background:var(--surface2); border:1px solid #ffffff0a; border-radius:6px;
+          padding:3px 10px; font-size:12px; color:var(--muted); }
+  .tag.hot { border-color:var(--accent)44; color:var(--accent); }
+
+  /* -- Timeline -- */
+  .timeline { display:flex; flex-direction:column; gap:8px; max-height:320px; overflow-y:auto; }
+  .tl-item  { display:flex; align-items:flex-start; gap:12px; padding:8px 0;
+              border-bottom:1px solid #ffffff05; }
+  .tl-time  { font-size:11px; color:var(--muted); width:48px; flex-shrink:0; padding-top:2px; }
+  .tl-dot   { width:8px; height:8px; border-radius:50%; background:var(--accent);
+              flex-shrink:0; margin-top:4px; }
+  .tl-body  { flex:1; }
+  .tl-title { font-size:13px; font-weight:500; }
+  .tl-sub   { font-size:12px; color:var(--muted); }
+
+  /* -- Graph canvas -- */
+  #graph-canvas { width:100%; height:380px; background:var(--surface2);
+                  border-radius:8px; }
+
+  /* -- Why toast -- */
+  #why-toast { position:fixed; bottom:24px; right:24px; background:var(--surface2);
+               border:1px solid var(--accent)44; border-radius:10px; padding:14px 18px;
+               max-width:320px; display:none; box-shadow:0 8px 32px #00000044; z-index:999; }
+  #why-toast .wt-title { font-weight:600; color:var(--accent); margin-bottom:6px; }
+  #why-toast .wt-body  { font-size:13px; color:var(--muted); line-height:1.5; }
+  #why-toast .wt-close { position:absolute; top:10px; right:12px; cursor:pointer;
+                         color:var(--muted); font-size:16px; }
+
+  /* -- Nudge toast -- */
+  .nudge-card { border-left:3px solid var(--accent3); padding-left:14px; }
+  .nudge-card .nudge-label { font-size:11px; color:var(--accent3); text-transform:uppercase;
+                              letter-spacing:.8px; }
+  .nudge-card .nudge-text  { margin-top:4px; font-size:13px; }
+  .nudge-card .nudge-actions { margin-top:10px; display:flex; gap:8px; }
+  .btn { padding:6px 14px; border-radius:6px; border:none; cursor:pointer;
+         font-size:12px; font-weight:600; transition:.15s; }
+  .btn-primary { background:var(--accent); color:#fff; }
+  .btn-primary:hover { filter:brightness(1.15); }
+  .btn-ghost { background:transparent; border:1px solid #ffffff20; color:var(--muted); }
+  .btn-ghost:hover { border-color:var(--accent); color:var(--accent); }
+
+  /* -- Privacy -- */
+  .privacy-badge { display:inline-flex; align-items:center; gap:6px; padding:6px 12px;
+                   background:#5ef6c822; border:1px solid var(--accent2)44; border-radius:8px;
+                   font-size:12px; color:var(--accent2); margin-bottom:12px; }
+
+  /* -- Page visibility -- */
+  .page { display:none; }
+  .page.active { display:contents; }
+
+  /* -- Scrollbar -- */
+  ::-webkit-scrollbar { width:4px; }
+  ::-webkit-scrollbar-track { background:transparent; }
+  ::-webkit-scrollbar-thumb { background:#ffffff22; border-radius:2px; }
+
+  /* -- Gaps alert -- */
+  .gap-item { padding:10px 14px; background:var(--surface2); border-radius:8px;
+              border-left:3px solid var(--accent3); margin-bottom:8px; }
+  .gap-item .gap-topic { font-weight:600; }
+  .gap-item .gap-insight { font-size:12px; color:var(--muted); margin-top:4px; }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <!-- Topbar -->
+  <div class="topbar">
+    <span class="logo">NeuralOS</span>
+    <span class="tagline">Cognitive Layer</span>
+    <div style="display:flex;align-items:center;gap:8px;margin-left:auto">
+      <span style="font-size:11px;color:var(--muted)" id="p1-label">Cognitive Engine</span>
+      <span id="p1-dot" class="conn-dot off" title="Person 1 Cognitive Engine connection"></span>
+      <span id="conn-dot" class="conn-dot off" title="Live connection" style="margin-left:8px"></span>
+    </div>
+  </div>
+
+  <!-- Sidebar -->
+  <nav class="sidebar">
+    <div class="nav-item active" onclick="showPage('dashboard',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+      Dashboard
+    </div>
+    <div class="nav-item" onclick="showPage('graph',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+      Second Brain
+    </div>
+    <div class="nav-item" onclick="showPage('replay',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+      Session Replay
+    </div>
+    <div class="nav-item" onclick="showPage('insights',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 20h20M6 20V10l6-6 6 6v10"/></svg>
+      Insights
+    </div>
+    <div class="nav-item" onclick="showPage('predictions',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+      Predictions
+    </div>
+    <div class="nav-item" onclick="showPage('blocker',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+      Blocker Log
+    </div>
+    <div class="nav-item" onclick="showPage('privacy',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+      Privacy Vault
+    </div>
+    <div class="nav-item" onclick="showPage('settings',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+      Settings
+    </div>
+  </nav>
+
+  <!-- Main Content -->
+  <main class="content" id="content">
+
+    <!-- DASHBOARD PAGE -->
+    <div class="page active" id="page-dashboard">
+
+      <!-- State row -->
+      <div class="grid2">
+        <div class="card">
+          <div class="card-title">Cognitive State</div>
+          <div id="state-pill" class="state-pill state-idle">
+            <span class="dot" style="background:var(--idle)"></span>
+            <span id="state-label">Detecting...</span>
+          </div>
+          <div class="meter-wrap">
+            <div class="meter-label"><span>Cognitive Load</span><span id="load-pct">&mdash;</span></div>
+            <div class="meter-track"><div class="meter-fill" id="load-bar" style="width:0%;background:var(--accent)"></div></div>
+          </div>
+          <div style="margin-top:12px">
+            <div class="card-title" style="margin-bottom:8px">Signals detected</div>
+            <div class="tags" id="factor-tags"></div>
+          </div>
+          <button class="btn btn-ghost" style="margin-top:14px;width:100%" onclick="showWhy()">Why did OS do that? &rarr;</button>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Current Layout</div>
+          <div id="layout-name" class="stat-big" style="color:var(--accent)">&mdash;</div>
+          <div id="layout-reason" class="stat-sub"></div>
+          <div style="margin-top:16px">
+            <div class="card-title" style="margin-bottom:8px">Override</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="btn btn-ghost" onclick="overrideLayout('focused')">Focused</button>
+              <button class="btn btn-ghost" onclick="overrideLayout('flow')">Flow</button>
+              <button class="btn btn-ghost" onclick="overrideLayout('fatigued')">Break</button>
+              <button class="btn btn-ghost" onclick="overrideLayout('idle')">Idle</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Stats row -->
+      <div class="grid3">
+        <div class="card">
+          <div class="card-title">Today's Work</div>
+          <div class="stat-big" id="today-hrs">&mdash;</div>
+          <div class="stat-sub">hours logged</div>
+        </div>
+        <div class="card">
+          <div class="card-title">Focus Score</div>
+          <div class="stat-big" id="focus-score" style="color:var(--accent2)">&mdash;</div>
+          <div class="stat-sub">avg this session</div>
+        </div>
+        <div class="card">
+          <div class="card-title">Upcoming Layout</div>
+          <div class="stat-big" id="next-layout" style="color:var(--accent3)">&mdash;</div>
+          <div class="stat-sub" id="next-layout-time">predicted</div>
+        </div>
+      </div>
+
+      <!-- P1 Cognitive Engine row -->
+      <div class="grid2" id="p1-row" style="display:none">
+        <div class="card">
+          <div class="card-title">&#x1F9E0; Webcam Focus Score <span style="color:var(--muted);font-size:11px">(Cognitive Engine)</span></div>
+          <div class="stat-big" id="p1-focus" style="color:var(--accent2)">&mdash;</div>
+          <div class="stat-sub">raw focus from webcam + typing</div>
+        </div>
+        <div class="card">
+          <div class="card-title">&#x1F6AB; Distraction Blocker <span style="color:var(--muted);font-size:11px">(Cognitive Engine)</span></div>
+          <div id="p1-blocker-mini">
+            <div class="stat-big" id="p1-blocks" style="color:var(--accent3)">&mdash;</div>
+            <div class="stat-sub">blocks this session</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Nudge placeholder -->
+      <div class="card nudge-card" id="nudge-card" style="display:none">
+        <div class="nudge-label">&#x1F4A1; NeuralOS Suggestion</div>
+        <div class="nudge-text" id="nudge-text"></div>
+        <div class="nudge-actions">
+          <button class="btn btn-primary" onclick="acceptNudge()">Apply</button>
+          <button class="btn btn-ghost" onclick="dismissNudge()">Dismiss</button>
+        </div>
+      </div>
+
+      <!-- Recent timeline -->
+      <div class="card">
+        <div class="card-title">Live Activity</div>
+        <div class="timeline" id="live-timeline"></div>
+      </div>
+    </div>
+
+    <!-- SECOND BRAIN PAGE -->
+    <div class="page" id="page-graph">
+      <div class="card">
+        <div class="card-title">Knowledge Graph</div>
+        <div style="display:flex;gap:8px;margin-bottom:14px">
+          <input id="graph-search" type="text" placeholder="Search a topic..."
+            style="flex:1;background:var(--surface2);border:1px solid #ffffff15;border-radius:8px;
+                   padding:8px 12px;color:var(--text);font-size:13px;outline:none"/>
+          <button class="btn btn-primary" onclick="searchGraph()">Search</button>
+          <button class="btn btn-ghost" onclick="loadFullGraph()">Full Graph</button>
+        </div>
+        <canvas id="graph-canvas"></canvas>
+      </div>
+
+      <div class="grid2">
+        <div class="card">
+          <div class="card-title">Research Gaps</div>
+          <div id="gaps-list"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">Circling Topics</div>
+          <div id="circling-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SESSION REPLAY PAGE -->
+    <div class="page" id="page-replay">
+      <div class="card">
+        <div class="card-title">Recent Sessions</div>
+        <div id="session-list" class="timeline"></div>
+      </div>
+      <div class="card" id="replay-detail" style="display:none">
+        <div class="card-title">Session Replay</div>
+        <div id="replay-meta" style="margin-bottom:14px;display:flex;gap:16px"></div>
+        <div class="timeline" id="replay-timeline"></div>
+      </div>
+    </div>
+
+    <!-- INSIGHTS PAGE -->
+    <div class="page" id="page-insights">
+
+    <!-- PREDICTIONS PAGE (Person 1 data) -->
+    <div class="page" id="page-predictions">
+      <div class="card">
+        <div class="card-title">Next Action Predictions <span id="p1-pred-badge" style="font-size:11px;color:var(--muted);margin-left:8px">from Cognitive Engine</span></div>
+        <div id="predictions-list" class="timeline"></div>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <div class="card-title">Behavioral Patterns</div>
+          <div id="patterns-content" style="font-size:13px;color:var(--muted)">Loading...</div>
+        </div>
+        <div class="card">
+          <div class="card-title">Focus App Pairs</div>
+          <div class="tags" id="focus-pairs-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- BLOCKER LOG PAGE (Person 1 data) -->
+    <div class="page" id="page-blocker">
+      <div class="grid2">
+        <div class="card">
+          <div class="card-title">Blocker Stats</div>
+          <div id="blocker-stats"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">Current Status</div>
+          <div id="blocker-status"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">Block Log</div>
+        <div class="timeline" id="blocker-log-list"></div>
+      </div>
+    </div>
+
+    <!-- INSIGHTS PAGE CONTENT -->
+      <div class="grid2">
+        <div class="card">
+          <div class="card-title">Daily Digest</div>
+          <div id="daily-digest"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">Weekly Digest</div>
+          <div id="weekly-digest"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">Top Topics This Week</div>
+        <div class="tags" id="weekly-topics"></div>
+      </div>
+    </div>
+
+    <!-- PRIVACY VAULT PAGE -->
+    <div class="page" id="page-privacy">
+      <div class="privacy-badge">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        All data is stored locally on your device. Nothing is uploaded.
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <div class="card-title">Data Summary</div>
+          <div id="privacy-summary"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">Block an App</div>
+          <input id="block-app-input" type="text" placeholder="App name..."
+            style="width:100%;background:var(--surface2);border:1px solid #ffffff15;border-radius:8px;
+                   padding:8px 12px;color:var(--text);font-size:13px;outline:none;margin-bottom:10px"/>
+          <button class="btn btn-primary" onclick="blockApp()" style="width:100%">Block App from Tracking</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- SETTINGS PAGE -->
+    <div class="page" id="page-settings">
+      <div class="card">
+        <div class="card-title">Layout Mode</div>
+        <div style="display:flex;gap:12px;margin-top:4px">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+            <input type="radio" name="mode" value="auto" checked onchange="setMode('auto')">
+            <span><strong>Auto</strong> — OS acts immediately on state changes</span>
+          </label>
+        </div>
+        <div style="display:flex;gap:12px;margin-top:12px">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+            <input type="radio" name="mode" value="nudge" onchange="setMode('nudge')">
+            <span><strong>Nudge</strong> — OS suggests, you approve</span>
+          </label>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">SDK Connection</div>
+        <div style="font-size:13px;color:var(--muted)">SDK running at <code style="color:var(--accent2)">http://127.0.0.1:7700</code></div>
+        <div style="margin-top:10px;font-size:13px">Third-party apps can connect to the Context Protocol via <code style="color:var(--accent2)">POST /context/publish</code></div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<!-- Why Toast -->
+<div id="why-toast">
+  <span class="wt-close" onclick="document.getElementById('why-toast').style.display='none'">&#xD7;</span>
+  <div class="wt-title">Why did OS do that?</div>
+  <div class="wt-body" id="why-body"></div>
+</div>
+
+<script>
+const API  = 'http://127.0.0.1:7701';
+const SDKA = 'http://127.0.0.1:7700';
+let pendingNudge = null;
+let graphData    = null;
+
+// -- Page navigation ------------------------------------------------------
+function showPage(id, el) {
+  document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
+  document.getElementById('page-'+id).classList.add('active');
+  if(el) el.classList.add('active');
+  if(id==='graph')       loadGraph();
+  if(id==='replay')      loadSessions();
+  if(id==='insights')    loadInsights();
+  if(id==='privacy')     loadPrivacy();
+  if(id==='predictions') loadPredictions();
+  if(id==='blocker')     loadBlocker();
+}
+
+// -- SSE live connection ---------------------------------------------------
+const evtSrc = new EventSource(API+'/sse');
+evtSrc.onopen = () => {
+  document.getElementById('conn-dot').classList.remove('off');
+};
+evtSrc.onerror = () => {
+  document.getElementById('conn-dot').classList.add('off');
+};
+evtSrc.addEventListener('cognitive_state', e => {
+  const d=JSON.parse(e.data); updateState(d);
+});
+evtSrc.addEventListener('layout_change', e => {
+  const d=JSON.parse(e.data); updateLayout(d);
+});
+evtSrc.addEventListener('nudge', e => {
+  const d=JSON.parse(e.data); showNudge(d);
+});
+evtSrc.addEventListener('activity', e => {
+  const d=JSON.parse(e.data); addTimelineItem(d);
+});
+
+// -- Polling fallback ------------------------------------------------------
+async function poll() {
+  try {
+    const r = await fetch(API+'/api/state');
+    const d = await r.json();
+    if(d.cognitive) updateState(d.cognitive);
+    if(d.layout)    updateLayout(d.layout);
+    if(d.predictions?.predictions?.[0]) {
+      const p=d.predictions.predictions[0];
+      document.getElementById('next-layout').textContent = p.predicted_state;
+      document.getElementById('next-layout-time').textContent = `at ${p.at_time}`;
+    }
+    // Person 1 connection indicator
+    const p1dot = document.getElementById('p1-dot');
+    const p1row = document.getElementById('p1-row');
+    if(d.p1_connected) {
+      p1dot.classList.remove('off');
+      document.getElementById('p1-label').textContent = 'Cognitive Engine ✓';
+      p1row.style.display = 'grid';
+      if(d.p1_focus_score != null)
+        document.getElementById('p1-focus').textContent = Math.round(d.p1_focus_score*100)+'%';
+      if(d.p1_blocker)
+        document.getElementById('p1-blocks').textContent = d.p1_blocker.session_blocks ?? '—';
+    } else {
+      p1dot.classList.add('off');
+      document.getElementById('p1-label').textContent = 'Cognitive Engine offline';
+      p1row.style.display = 'none';
+    }
+  } catch(e) {}
+}
+setInterval(poll, 3000);
+poll();
+
+// -- State / layout update -------------------------------------------------
+function updateState(d) {
+  const s=d.state||'idle';
+  const pill=document.getElementById('state-pill');
+  pill.className=`state-pill state-${s}`;
+  const col = getComputedStyle(document.documentElement).getPropertyValue(`--${s}`).trim() || '#7070a0';
+  pill.querySelector('.dot').style.background=col;
+  document.getElementById('state-label').textContent=s.toUpperCase();
+  const load=d.load_score||0;
+  document.getElementById('load-pct').textContent=Math.round(load*100)+'%';
+  const bar=document.getElementById('load-bar');
+  bar.style.width=(load*100)+'%';
+  bar.style.background=load>0.75?'var(--danger)':load>0.45?'var(--accent3)':'var(--accent2)';
+  const factors=d.factors||[];
+  document.getElementById('factor-tags').innerHTML=
+    factors.map(f=>`<span class="tag hot">${f.replace(/_/g,' ')}</span>`).join('')||'<span class="tag">None detected</span>';
+}
+
+function updateLayout(d) {
+  const name=d.layout||d.layout_name||'—';
+  document.getElementById('layout-name').textContent=name;
+  document.getElementById('layout-reason').textContent=d.reason||d.preset?.description||'';
+}
+
+// -- Timeline --------------------------------------------------------------
+function addTimelineItem(ev) {
+  const tl=document.getElementById('live-timeline');
+  const t=new Date(ev.ts*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+  const div=document.createElement('div'); div.className='tl-item';
+  div.innerHTML=`<span class="tl-time">${t}</span><div class="tl-dot"></div>
+    <div class="tl-body"><div class="tl-title">${ev.app_name||ev.type}</div>
+    <div class="tl-sub">${ev.window_title||''}</div></div>`;
+  tl.insertBefore(div,tl.firstChild);
+  if(tl.children.length>40) tl.removeChild(tl.lastChild);
+}
+
+// -- Why toast -------------------------------------------------------------
+async function showWhy() {
+  try {
+    const r=await fetch(API+'/api/layout/why');
+    const d=await r.json();
+    document.getElementById('why-body').textContent=
+      `Layout: ${d.layout||'—'}\n${d.reason||d.preset?.description||'No reason recorded.'}`;
+    document.getElementById('why-toast').style.display='block';
+  } catch(e) {
+    document.getElementById('why-body').textContent='Could not reach OS layer.';
+    document.getElementById('why-toast').style.display='block';
+  }
+}
+
+// -- Layout override -------------------------------------------------------
+async function overrideLayout(state) {
+  try {
+    await fetch(SDKA+'/layout/override',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({state,reason:'User manual override'})});
+    updateLayout({layout:state,reason:'Manual override'});
+  } catch(e){}
+}
+
+// -- Nudge -----------------------------------------------------------------
+function showNudge(d) {
+  pendingNudge=d;
+  document.getElementById('nudge-text').textContent=
+    `Suggested: switch to '${d.state}' mode — ${d.reason||''}`;
+  document.getElementById('nudge-card').style.display='block';
+}
+async function acceptNudge() {
+  if(pendingNudge) await overrideLayout(pendingNudge.state);
+  dismissNudge();
+}
+function dismissNudge() {
+  document.getElementById('nudge-card').style.display='none';
+  pendingNudge=null;
+}
+
+// -- Mode toggle -----------------------------------------------------------
+async function setMode(mode) {
+  try {
+    await fetch(SDKA+'/layout/override',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({state:mode,reason:'mode toggle'})});
+  } catch(e){}
+}
+
+// -- Block app -------------------------------------------------------------
+async function blockApp() {
+  const app=document.getElementById('block-app-input').value.trim();
+  if(!app) return;
+  await fetch(SDKA+'/privacy/block_app',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({app_name:app})});
+  document.getElementById('block-app-input').value='';
+  loadPrivacy();
+}
+
+// -- Graph -----------------------------------------------------------------
+async function loadFullGraph() {
+  const r=await fetch(API+'/api/graph');
+  graphData=await r.json();
+  renderGraph(graphData);
+}
+
+async function searchGraph() {
+  const q=document.getElementById('graph-search').value.trim();
+  if(!q) return loadFullGraph();
+  const r=await fetch(SDKA+`/graph/query?q=${encodeURIComponent(q)}&depth=2`);
+  graphData=await r.json();
+  renderGraph(graphData);
+}
+
+function renderGraph(data) {
+  const canvas=document.getElementById('graph-canvas');
+  const ctx=canvas.getContext('2d');
+  const W=canvas.clientWidth||700; const H=canvas.clientHeight||380;
+  canvas.width=W; canvas.height=H;
+  ctx.clearRect(0,0,W,H);
+  const nodes=data.nodes||[]; const edges=data.edges||[];
+  if(!nodes.length){ctx.fillStyle='#7070a0';ctx.font='14px Inter';ctx.textAlign='center';ctx.fillText('No data yet — start working and the graph will grow',W/2,H/2);return;}
+  // Simple force layout approximation using random stable positions
+  const pos={};
+  nodes.forEach((n,i)=>{
+    const angle=(i/nodes.length)*Math.PI*2;
+    const r=Math.min(W,H)*0.35;
+    pos[n.id]={x:W/2+r*Math.cos(angle),y:H/2+r*Math.sin(angle)};
+  });
+  // Draw edges
+  ctx.strokeStyle='#ffffff18'; ctx.lineWidth=1;
+  edges.forEach(e=>{
+    const a=pos[e.source],b=pos[e.target];
+    if(!a||!b)return;
+    ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
+  });
+  // Draw nodes
+  const maxFreq=Math.max(...nodes.map(n=>n.freq||1),1);
+  nodes.forEach(n=>{
+    const p=pos[n.id];
+    const r=4+((n.freq||1)/maxFreq)*14;
+    ctx.beginPath(); ctx.arc(p.x,p.y,r,0,Math.PI*2);
+    ctx.fillStyle=n.id===data.center?'#f6a35e':'#7c6af7';
+    ctx.globalAlpha=0.7; ctx.fill(); ctx.globalAlpha=1;
+    if(r>8){
+      ctx.fillStyle='#e2e2f0'; ctx.font=`${Math.min(11,r)}px Inter`;
+      ctx.textAlign='center'; ctx.fillText(n.id.substring(0,14),p.x,p.y+r+12);
+    }
+  });
+}
+
+async function loadGraph() {
+  await loadFullGraph();
+  // Gaps
+  const gr=await fetch(API+'/api/gaps');
+  const gd=await gr.json();
+  const gl=document.getElementById('gaps-list');
+  gl.innerHTML=(gd.gaps||[]).map(g=>`<div class="gap-item"><div class="gap-topic">${g.topic}</div><div class="gap-insight">${g.insight}</div></div>`).join('')||'<span style="color:var(--muted)">No gaps detected yet.</span>';
+  // Circling
+  const cr=await fetch(API+'/api/circling');
+  const cd=await cr.json();
+  const cl=document.getElementById('circling-list');
+  cl.innerHTML=(cd.topics||[]).map(t=>`<div class="gap-item"><div class="gap-topic">${t.topic} <span style="color:var(--accent3)">(${t.days_seen}d)</span></div><div class="gap-insight">${t.alert}</div></div>`).join('')||'<span style="color:var(--muted)">No circling topics.</span>';
+}
+
+// -- Sessions / Replay -----------------------------------------------------
+async function loadSessions() {
+  const r=await fetch(API+'/api/sessions');
+  const d=await r.json();
+  const sl=document.getElementById('session-list');
+  sl.innerHTML=(d.sessions||[]).map(s=>{
+    const dur=s.end_ts?Math.round((s.end_ts-s.start_ts)/60):'ongoing';
+    const date=new Date(s.start_ts*1000).toLocaleString();
+    return `<div class="tl-item" onclick="loadReplay(${s.id})" style="cursor:pointer">
+      <span class="tl-time">${date}</span><div class="tl-dot"></div>
+      <div class="tl-body"><div class="tl-title">${s.project_tag||'Untitled Session'}</div>
+      <div class="tl-sub">${dur} min · focus: ${s.focus_score?Math.round(s.focus_score*100)+'%':'—'}</div></div></div>`;
+  }).join('');
+}
+
+async function loadReplay(id) {
+  const r=await fetch(`${API}/api/replay/${id}`);
+  const d=await r.json();
+  const rd=document.getElementById('replay-detail');
+  rd.style.display='block';
+  document.getElementById('replay-meta').innerHTML=
+    `<span><strong>${d.duration_min}</strong> min</span>
+     <span>Focus: <strong>${d.focus_score?Math.round(d.focus_score*100)+'%':'—'}</strong></span>
+     <span>${d.event_count} events</span>`;
+  const rt=document.getElementById('replay-timeline');
+  rt.innerHTML=(d.frames||[]).map(f=>{
+    const t=`+${f.offset_s}s`;
+    return `<div class="tl-item"><span class="tl-time">${t}</span><div class="tl-dot" style="background:${f.type==='layout_change'?'var(--accent3)':'var(--accent)'}"></div>
+      <div class="tl-body"><div class="tl-title">${f.type==='layout_change'?'Layout &rarr; '+f.layout:f.app||f.type}</div>
+      <div class="tl-sub">${f.title||f.trigger||''}</div></div></div>`;
+  }).join('');
+}
+
+// -- Insights --------------------------------------------------------------
+async function loadInsights() {
+  const [dr,wr]=await Promise.all([
+    fetch(API+'/api/digest?days=1').then(r=>r.json()),
+    fetch(API+'/api/digest?days=7').then(r=>r.json()),
+  ]);
+  const renderDigest=(d,el)=>{
+    el.innerHTML=`<div class="stat-big">${d.total_work_hrs}</div>
+      <div class="stat-sub">hours worked · ${d.session_count} sessions</div>
+      <div style="margin-top:10px;font-size:13px;color:var(--muted)">${d.summary_sentence||''}</div>`;
+  };
+  renderDigest(dr, document.getElementById('daily-digest'));
+  renderDigest(wr, document.getElementById('weekly-digest'));
+  const topics=(wr.top_topics||[]).slice(0,15);
+  document.getElementById('weekly-topics').innerHTML=
+    topics.map(t=>`<span class="tag hot">${t.topic} <span style="opacity:.5">${t.count}</span></span>`).join('');
+}
+
+// -- Privacy ---------------------------------------------------------------
+async function loadPrivacy() {
+  const r=await fetch(API+'/api/privacy');
+  const d=await r.json();
+  document.getElementById('privacy-summary').innerHTML=
+    `<div class="stat-big">${d.total_events||0}</div><div class="stat-sub">events recorded</div>
+     <div style="margin-top:10px;font-size:13px;color:var(--muted)">${d.total_sessions||0} sessions · storage: ${d.storage||'~/.neuralOS'}</div>
+     <div style="margin-top:8px;font-size:12px;color:var(--accent2)">${d.note||''}</div>`;
+}// -- Predictions (Person 1) ------------------------------------------------
+async function loadPredictions() {
+  // Predictions
+  try {
+    const r = await fetch(API+'/api/p1/predictions');
+    const d = await r.json();
+    const pl = document.getElementById('predictions-list');
+    const preds = d.predictions || [];
+    if(!d.connected) {
+      pl.innerHTML = '<div class="tl-item"><div class="tl-body" style="color:var(--muted)">Cognitive Engine (Person 1) is not running. Start it at port 8765.</div></div>';
+    } else if(!preds.length) {
+      pl.innerHTML = '<div class="tl-item"><div class="tl-body" style="color:var(--muted)">No predictions yet — keep working and the model will learn your patterns.</div></div>';
+    } else {
+      pl.innerHTML = preds.map(p => `
+        <div class="tl-item">
+          <span class="tl-time" style="width:32px;font-size:18px">${p.icon||'&#x1F52E;'}</span>
+          <div class="tl-dot" style="background:var(--accent)"></div>
+          <div class="tl-body">
+            <div class="tl-title">${p.target} <span style="color:var(--accent2);font-size:12px">${Math.round((p.confidence||0)*100)}%</span></div>
+            <div class="tl-sub">${p.reason||''}</div>
+          </div>
+        </div>`).join('');
+    }
+  } catch(e) {
+    document.getElementById('predictions-list').innerHTML = '<div style="color:var(--muted);padding:8px">Could not fetch predictions.</div>';
+  }
+
+  // Patterns
+  try {
+    const r = await fetch(API+'/api/p1/patterns');
+    const d = await r.json();
+    const pc = document.getElementById('patterns-content');
+    if(d.context_switch) {
+      pc.innerHTML = `
+        <div style="margin-bottom:10px">
+          <strong>Context switching:</strong> ${d.context_switch.switching_rate || 0} switches/min
+          ${d.context_switch.is_fragmented ? '<span style="color:var(--danger);margin-left:8px">&#x26A0; Fragmented</span>' : '<span style="color:var(--accent2);margin-left:8px">&#x2713; Stable</span>'}
+        </div>
+        <div><strong>Peak productive hours:</strong> ${(d.peak_hours||[]).slice(0,3).map(h=>h+':00').join(', ') || '—'}</div>
+        <div style="margin-top:10px"><strong>Energy curve:</strong>
+          <span style="color:var(--muted)"> ${Object.entries(d.energy_curve||{}).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([h,v])=>`${h}:00 (${Math.round(v*100)}%)`).join(', ') || 'Not enough data'}</span>
+        </div>`;
+    } else {
+      pc.textContent = d.connected===false ? 'Cognitive Engine offline.' : 'Patterns will appear as you work.';
+    }
+    // Focus app pairs
+    const fl = document.getElementById('focus-pairs-list');
+    const pairs = d.focus_pairs || [];
+    fl.innerHTML = pairs.slice(0,8).map(p=>`<span class="tag hot">${p.apps.join(' + ')} <span style="opacity:.5">${p.co_occurrence}</span></span>`).join('') || '<span class="tag">No pairs yet</span>';
+  } catch(e) {}
+}
+
+// -- Blocker log (Person 1) ------------------------------------------------
+async function loadBlocker() {
+  try {
+    const r = await fetch(API+'/api/p1/blocker');
+    const d = await r.json();
+    if(!d.connected) {
+      document.getElementById('blocker-stats').innerHTML = '<span style="color:var(--muted)">Cognitive Engine offline.</span>';
+      return;
+    }
+    const stats = d.stats || {};
+    document.getElementById('blocker-stats').innerHTML = `
+      <div class="stat-big" style="color:var(--accent3)">${stats.total_blocks ?? 0}</div>
+      <div class="stat-sub">total blocks</div>
+      <div style="margin-top:12px;font-size:13px;display:flex;flex-direction:column;gap:6px">
+        <span>Session blocks: <strong>${stats.session_blocks ?? 0}</strong></span>
+        <span>User overrides: <strong>${stats.overrides ?? 0}</strong></span>
+        <span>Override rate: <strong>${stats.override_rate != null ? Math.round(stats.override_rate*100)+'%' : '—'}</strong></span>
+        <span>Current mode: <strong style="color:var(--accent)">${stats.current_mode || '—'}</strong></span>
+      </div>`;
+    document.getElementById('blocker-status').innerHTML = `
+      <div style="margin-bottom:12px">
+        <span class="state-pill ${stats.flow_duration_min > 0 ? 'state-focused' : 'state-idle'}">
+          <span class="dot" style="background:${stats.flow_duration_min > 0 ? 'var(--focused)' : 'var(--idle)'}"></span>
+          ${stats.flow_duration_min > 0 ? `Flow: ${stats.flow_duration_min.toFixed(1)} min` : 'No active flow state'}
+        </span>
+      </div>
+      <div style="font-size:12px;color:var(--muted)">Blocking is AI-driven based on your real-time cognitive load, not timers.</div>`;
+    const log = d.log || [];
+    document.getElementById('blocker-log-list').innerHTML = log.length ? log.reverse().map(b => {
+      const t = new Date(b.time*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+      return `<div class="tl-item">
+        <span class="tl-time">${t}</span>
+        <div class="tl-dot" style="background:${b.overridden?'var(--muted)':'var(--danger)'}"></div>
+        <div class="tl-body">
+          <div class="tl-title">${b.app} ${b.overridden?'<span style="color:var(--muted);font-size:11px">(overridden)</span>':''}</div>
+          <div class="tl-sub">${b.reason} · load: ${Math.round((b.load||0)*100)}%</div>
+        </div>
+      </div>`;
+    }).join('') : '<div style="color:var(--muted);padding:8px">No blocks yet this session.</div>';
+  } catch(e) {
+    document.getElementById('blocker-stats').innerHTML = '<span style="color:var(--muted)">Could not fetch blocker data.</span>';
+  }
+}
+</script>
+</body>
+</html>
